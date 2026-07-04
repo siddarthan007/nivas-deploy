@@ -107,6 +107,10 @@ services:
       SUPER_ADMIN_PHONE: ${SUPER_ADMIN_PHONE:-}
       GUEST_PORTAL_URL: ${GUEST_PORTAL_URL:-http://localhost}
       API_BASE_URL: ${API_BASE_URL:-http://localhost}
+      # ── Guest Push (Web Push / VAPID) — rotate keys before prod ──
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@nivas.app}
       # Same-container nginx (see Dockerfile.platform) is the sole trusted proxy;
       # it always sets X-Real-IP $remote_addr, so trust it for per-client rate limiting.
       TRUST_PROXY: ${TRUST_PROXY:-true}
