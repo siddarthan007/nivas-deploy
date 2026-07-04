@@ -107,7 +107,9 @@ services:
       SUPER_ADMIN_PHONE: ${SUPER_ADMIN_PHONE:-}
       GUEST_PORTAL_URL: ${GUEST_PORTAL_URL:-http://localhost}
       API_BASE_URL: ${API_BASE_URL:-http://localhost}
-      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Same-container nginx (see Dockerfile.platform) is the sole trusted proxy;
+      # it always sets X-Real-IP $remote_addr, so trust it for per-client rate limiting.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
       CBMS_BILL_URL: ${CBMS_BILL_URL:-https://cbapi.ird.gov.np/api/bill}
       CBMS_RETURN_URL: ${CBMS_RETURN_URL:-https://cbapi.ird.gov.np/api/billreturn}
       MINIO_ENDPOINT: minio
