@@ -98,7 +98,9 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_EXPIRY: ${JWT_EXPIRY:-7d}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,exp://*}
+      # Browser CORS origins must be exact. Native Expo clients are not subject
+      # to browser CORS and must not be represented by an exp:// wildcard.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
       UPLOAD_DIR: public/uploads
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@nivaspms.com}
