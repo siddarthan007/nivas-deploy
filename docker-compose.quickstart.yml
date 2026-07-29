@@ -51,15 +51,41 @@ services:
       redis-server
       --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       --maxmemory 512mb
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy volatile-lru
       --appendonly yes
       --appendfsync everysec
+      --lazyfree-lazy-eviction yes
+      --lazyfree-lazy-expire yes
+      --lazyfree-lazy-server-del yes
     volumes:
       - redis_data:/data
     networks:
       - nivas-net
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  redis-queue:
+    image: redis:8-alpine
+    restart: always
+    command: >
+      redis-server
+      --requirepass ${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+      --appendonly yes
+      --appendfsync everysec
+      --auto-aof-rewrite-percentage 100
+      --auto-aof-rewrite-min-size 32mb
+    volumes:
+      - bullmq_data:/data
+    networks:
+      - nivas-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -86,7 +112,9 @@ services:
   # Pre-built all-in-one image from GitHub Container Registry
   # nginx (port 80) + backend (port 3000 internal) in one container
   platform:
-    image: ghcr.io/siddarthan007/nivas-pms:latest
+    # Keep the published image as the zero-config default, while allowing repo
+    # users to smoke-test a locally built image with NIVAS_PLATFORM_IMAGE.
+    image: ${NIVAS_PLATFORM_IMAGE:-ghcr.io/siddarthan007/nivas-pms:latest}
     restart: always
     environment:
       NODE_ENV: production
@@ -96,11 +124,14 @@ services:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nivas_db}
       DATABASE_DIRECT_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nivas_db}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      BULLMQ_REDIS_URL: redis://:${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}@redis-queue:6379
+      BULLMQ_PREFIX: ${BULLMQ_PREFIX:-nivas}
+      BULLMQ_BACKGROUND_CONCURRENCY: ${BULLMQ_BACKGROUND_CONCURRENCY:-5}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_EXPIRY: ${JWT_EXPIRY:-7d}
       # Browser CORS origins must be exact. Native Expo clients are not subject
       # to browser CORS and must not be represented by an exp:// wildcard.
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1,http://app.localhost,https://nivaspms.com,https://www.nivaspms.com,https://app.nivaspms.com}
       UPLOAD_DIR: public/uploads
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@nivaspms.com}
@@ -128,6 +159,9 @@ services:
       MINIO_ORPHAN_MIN_AGE_DAYS: ${MINIO_ORPHAN_MIN_AGE_DAYS:-7}
       MINIO_BACKUP_BUCKET: ${MINIO_BACKUP_BUCKET:-nivas-backups}
       BACKUP_KEEP: ${BACKUP_KEEP:-3}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-2555}
+      FINANCIAL_LOG_RETENTION_DAYS: ${FINANCIAL_LOG_RETENTION_DAYS:-2555}
+      OUTBOX_STREAM_MAX_LENGTH: ${OUTBOX_STREAM_MAX_LENGTH:-10000}
       BACKUP_TIMEOUT_MS: ${BACKUP_TIMEOUT_MS:-300000}
       DEFAULT_SMTP_HOST: ${DEFAULT_SMTP_HOST:-}
       DEFAULT_SMTP_PORT: ${DEFAULT_SMTP_PORT:-587}
@@ -152,6 +186,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      redis-queue:
+        condition: service_healthy
       minio:
         condition: service_healthy
     deploy:
@@ -163,6 +199,7 @@ volumes:
   postgres_data:
   uploads_data:
   redis_data:
+  bullmq_data:
   minio_data:
 
 networks:
