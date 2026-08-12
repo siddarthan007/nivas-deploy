@@ -194,6 +194,16 @@ services:
       restart_policy:
         condition: on-failure
         max_attempts: 5
+    # Full-stack probe through nginx (port 80): dead nginx, dead backend (502),
+    # or failed boot migrations (503) all mark the platform unhealthy. The
+    # auto-update script's `up --wait` relies on this to detect bad deploys and
+    # roll back.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
 volumes:
   postgres_data:
