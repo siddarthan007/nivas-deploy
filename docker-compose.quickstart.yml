@@ -57,12 +57,14 @@ services:
       --lazyfree-lazy-eviction yes
       --lazyfree-lazy-expire yes
       --lazyfree-lazy-server-del yes
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     volumes:
       - redis_data:/data
     networks:
       - nivas-net
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -80,12 +82,14 @@ services:
       --appendfsync everysec
       --auto-aof-rewrite-percentage 100
       --auto-aof-rewrite-min-size 32mb
+    environment:
+      REDISCLI_AUTH: ${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}
     volumes:
       - bullmq_data:/data
     networks:
       - nivas-net
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -115,7 +119,7 @@ services:
     # Keep the published image as the zero-config default, while allowing repo
     # users to smoke-test a locally built image with NIVAS_PLATFORM_IMAGE.
     image: ${NIVAS_PLATFORM_IMAGE:-ghcr.io/siddarthan007/nivas-pms:latest}
-    restart: always
+    restart: "on-failure:5"
     environment:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-warn}
@@ -128,7 +132,8 @@ services:
       BULLMQ_PREFIX: ${BULLMQ_PREFIX:-nivas}
       BULLMQ_BACKGROUND_CONCURRENCY: ${BULLMQ_BACKGROUND_CONCURRENCY:-5}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
-      JWT_EXPIRY: ${JWT_EXPIRY:-7d}
+      JWT_EXPIRY: ${JWT_EXPIRY:-1h}
+      JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
       # Browser CORS origins must be exact. Native Expo clients are not subject
       # to browser CORS and must not be represented by an exp:// wildcard.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1,http://app.localhost,https://nivaspms.com,https://www.nivaspms.com,https://app.nivaspms.com}
@@ -165,6 +170,7 @@ services:
       BACKUP_TIMEOUT_MS: ${BACKUP_TIMEOUT_MS:-300000}
       DEFAULT_SMTP_HOST: ${DEFAULT_SMTP_HOST:-}
       DEFAULT_SMTP_PORT: ${DEFAULT_SMTP_PORT:-587}
+      DEFAULT_SMTP_SECURITY: ${DEFAULT_SMTP_SECURITY:-AUTO}
       DEFAULT_SMTP_USER: ${DEFAULT_SMTP_USER:-}
       DEFAULT_SMTP_PASSWORD: ${DEFAULT_SMTP_PASSWORD:-}
       DEFAULT_SMTP_FROM_EMAIL: ${DEFAULT_SMTP_FROM_EMAIL:-}

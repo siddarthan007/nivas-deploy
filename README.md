@@ -1,15 +1,45 @@
 # Nivas PMS — Quick Start
 
-Run the full stack with one command.
+Run the full Nivas PMS stack with one command using the pre-built container image (`ghcr.io/siddarthan007/nivas-pms:latest`).
 
 ## Prerequisites
+
 - Docker 24+ with Docker Compose v2
 - 4 GB RAM minimum
 
-## Setup (2 minutes)
+## Setup
 
-1. Download this repo (or just `docker-compose.quickstart.yml` + `.env.docker.example`)
-2. `cp .env.docker.example .env.docker`
-3. Edit `.env.docker` — set passwords, JWT secret, and your domain
-4. `docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d`
-5. Open `http://localhost` — login with `[EMAIL_ADDRESS]` + your `[SUPER_ADMIN_PASSWORD]`
+1. Clone this repo (or download `docker-compose.quickstart.yml` and `.env.docker.example`).
+2. Create your local env file:
+   ```bash
+   cp .env.docker.example .env.docker
+   ```
+3. Edit `.env.docker` and replace every `change-this-*` / placeholder value:
+   - `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BULLMQ_REDIS_PASSWORD`
+   - `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_PUBLIC_URL` (e.g. `https://app.yourdomain.com/assets`, or `http://app.localhost/assets` locally)
+   - `JWT_SECRET` (generate with `openssl rand -hex 32`)
+   - `ALLOWED_ORIGINS` (exact comma-separated browser origins; wildcards are rejected in production)
+   - `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD`
+4. Start the stack:
+   ```bash
+   docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d
+   ```
+5. Verify health:
+   ```bash
+   curl -fsS http://localhost/health
+   ```
+6. Open the app:
+   - **PMS App / Login**: `http://app.localhost/login` (or `https://app.yourdomain.com/login`)
+   - **Landing Site**: `http://localhost` (or `https://yourdomain.com`)
+   - Sign in with `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` from `.env.docker`.
+
+## Updating to the latest release
+
+```bash
+docker compose -f docker-compose.quickstart.yml --env-file .env.docker pull
+docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d --wait
+```
+
+## Nivas Print Bridge (optional)
+
+Download the desktop Print Bridge installer for Windows, macOS, or Linux from [GitHub Releases](https://github.com/siddarthan007/nivas-deploy/releases/latest) to print KOTs and bills to network thermal printers.
