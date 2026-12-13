@@ -35,6 +35,10 @@ Run the full Nivas PMS stack with one command using the pre-built container imag
 
 ## Updating to the latest release
 
+Run `git pull --ff-only` if you cloned this repo. If you downloaded the files individually, download the current [docker-compose.quickstart.yml](https://raw.githubusercontent.com/siddarthan007/nivas-deploy/main/docker-compose.quickstart.yml) into the same directory. Keep your existing `.env.docker` and Docker volumes.
+
+Older copies reference `minio/minio`, which is no longer public on Docker Hub. The current file pins the Coollabs MinIO Community image for Linux AMD64 and ARM64. If your shell or `.env.docker` sets `MINIO_IMAGE` to the old image, remove that override to use the pinned default.
+
 ```bash
 docker compose -f docker-compose.quickstart.yml --env-file .env.docker pull
 docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d --wait
