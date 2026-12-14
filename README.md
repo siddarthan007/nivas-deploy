@@ -47,3 +47,5 @@ docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d --w
 ## Nivas Print Bridge (optional)
 
 Download the desktop Print Bridge installer for Windows, macOS, or Linux from [GitHub Releases](https://github.com/siddarthan007/nivas-deploy/releases/latest) to print KOTs and bills to network thermal printers.
+
+Print Bridge 2.10.8 accepts `http://app.localhost` and `http://localhost` on the same machine as Docker, without a port. Use the HTTPS app address when printing from another computer.
