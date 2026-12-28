@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Connect to Nivas</title>
+  <link rel="stylesheet" href="bridge-ui.css">
+  <style>
+    body { display: flex; flex-direction: column; min-height: 100svh; background: var(--surface); }
+    .scene { flex: none; display: block; width: 100%; height: 132px; background: var(--rail); color: var(--on-rail); }
+    main { flex: 1; display: flex; flex-direction: column; padding: 22px 28px 24px; }
+    h1 { font: 650 23px/1.2 var(--font-ui); text-wrap: balance; }
+    h1 + p { margin-top: 4px; color: var(--muted); }
+    ol { display: grid; gap: 10px; margin: 18px 0; padding: 0; list-style: none; counter-reset: step; }
+    li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; counter-increment: step; line-height: 28px; }
+    li::before { content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--sunk); font-weight: 650; font-size: 14px; }
+    li b { font-weight: 650; }
+    .code { position: relative; }
+    .code .input { padding-right: 76px; font-family: var(--font-mono); font-size: 14px; }
+    .code button { position: absolute; right: 4px; top: 4px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--lake-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
+    .code button:hover { background: var(--sunk); }
+    .field { margin-top: 14px; }
+    .hint { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+    .say { display: flex; gap: 10px; min-height: 46px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--sunk); line-height: 1.4; }
+    .say[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+    .say[data-tone="busy"]::before { content: ''; flex: none; width: 16px; height: 16px; margin-top: 3px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.8s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    .go { width: 100%; min-height: 48px; margin-top: 16px; font-size: 15px; }
+    .foot { margin-top: auto; padding-top: 16px; font-size: 13.5px; color: var(--muted); }
+    #done { flex: 1; display: grid; align-content: center; justify-items: center; text-align: center; }
+    #done h1 { margin-top: 18px; }
+    #done p { max-width: 34ch; }
+    #done .btn { min-width: 220px; min-height: 48px; margin-top: 22px; }
+    .paper { transform: translateY(-46px); }
+    .is-connected .paper { transform: none; }
+    .is-connected .wire { stroke-dasharray: none; opacity: 1; }
+    @media (max-height: 580px) { .scene { height: 100px; } main { padding: 16px 24px 18px; } ol { gap: 4px; margin: 12px 0; } .go { min-height: 44px; } }
+    @media (max-height: 480px) { .scene { display: none; } }
+    @media (prefers-reduced-motion: no-preference) {
+      .paper { transition: transform 700ms steps(16, end) 150ms; }
+    }
+    @media (prefers-reduced-motion: reduce) { .say[data-tone="busy"]::before { animation: none; } }
+  </style>
+</head>
+<body>
+  <svg class="scene" viewBox="0 0 520 132" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+    <rect y="104" width="520" height="28" fill="#1B2230"/>
+    <path class="wire" d="M206 84H316" stroke="#6CC0D0" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity="0.7"/>
+    <rect x="96" y="28" width="104" height="66" rx="8" fill="#2E3746"/><rect x="103" y="35" width="90" height="52" rx="3" fill="#F4F6F9"/>
+    <path transform="translate(131 44)" d="M3 29V10a7 7 0 0 1 7-7l12 15V10a7 7 0 0 1 7-7v19a7 7 0 0 1-7 7L10 14v8a7 7 0 0 1-7 7Z" fill="#136A7C"/>
+    <path d="M136 94h24l4 12h-32z" fill="#232B37"/><rect x="120" y="104" width="56" height="5" rx="2.5" fill="#2E3746"/>
+    <rect x="324" y="50" width="104" height="58" rx="10" fill="#2E3746"/><rect x="338" y="82" width="76" height="6" rx="3" fill="#0B0D10"/><rect x="408" y="60" width="8" height="8" rx="2" fill="#6CC197"/>
+    <svg x="338" y="85" width="76" height="47"><g class="paper"><path d="M4 0h68v40l-6.8-5-6.8 5-6.8-5-6.8 5-6.8-5-6.8 5-6.8-5-6.8 5-6.8-5L4 40z" fill="#fff"/><path d="M13 9h34M13 16h50M13 23h42" stroke="#9AA4B2" stroke-width="2.5" stroke-linecap="round"/></g></svg>
+  </svg>
+  <main>
+    <form id="form" novalidate>
+      <h1 id="title">Print from this computer</h1>
+      <p id="lead">Connect it to Nivas once. Bills and kitchen tickets then print by themselves.</p>
+      <ol>
+        <li><span>In Nivas, open <b>Settings</b>, then <b>Printers</b>.</span></li>
+        <li><span>Under <b>Computer that prints</b>, copy the connection code.</span></li>
+        <li><span>Paste it here.</span></li>
+      </ol>
+      <label class="field-label" for="code">Connection code</label>
+      <div class="code">
+        <input class="input" id="code" type="password" autocomplete="off" spellcheck="false" aria-describedby="say">
+        <button id="show" type="button" aria-label="Show the code" aria-controls="code">Show</button>
+      </div>
+      <div class="field" id="where" hidden>
+        <label class="field-label" for="address">Where do you open Nivas?</label>
+        <input class="input" id="address" type="text" inputmode="url" placeholder="app.yourhotel.com" autocomplete="off" spellcheck="false" aria-describedby="where-hint">
+        <p class="hint" id="where-hint">Copy it from the top of the browser while Nivas is open.</p>
+      </div>
+      <p class="say" id="say" role="status" hidden></p>
+      <button class="btn btn--ink go" id="go" type="submit">Connect</button>
+    </form>
+    <section id="done" hidden>
+      <span class="disc" data-tone="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <h1 id="done-title" tabindex="-1">Connected</h1>
+      <p>Bills and kitchen tickets print from this computer now, also after a restart.</p>
+      <button class="btn btn--ink" id="printers" type="button">See the printers</button>
+    </section>
+    <p class="foot">Leave this computer on while the hotel is open.</p>
+  </main>
+  <script src="config-window.js"></script>
+</body>
+</html>

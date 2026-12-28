@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Updates</title>
+  <link rel="stylesheet" href="bridge-ui.css">
+  <style>
+    body{display:flex;flex-direction:column;min-height:100svh;background:var(--surface)}
+    svg{flex:none;display:block;width:100%;height:120px;background:var(--rail)}
+    main{flex:1;padding:22px 26px}
+    h1{font:650 22px/1.2 var(--font-ui);text-wrap:balance}
+    p{margin-top:8px;color:var(--muted);text-wrap:pretty}
+    footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 26px 22px;font-size:13.5px;color:var(--muted)}
+    progress{width:100%;height:10px;margin-top:16px;accent-color:var(--lake)}
+    #seal{visibility:hidden}body[data-phase="ready"] #seal{visibility:visible}
+    @media(max-height:380px),(max-width:380px){svg{height:72px}main{padding:14px 18px}footer{padding:0 18px 16px}h1{font-size:20px}}
+    @media(prefers-reduced-motion:no-preference){
+      body[data-busy="true"] #slip{animation:feed-slip 1.4s ease-in-out infinite alternate}
+      body[data-phase="ready"] #seal{animation:stamp .32s var(--ease-settle);transform-origin:262px 44px}
+      @keyframes feed-slip{to{transform:translateY(9px)}}
+      @keyframes stamp{from{transform:scale(1.5) rotate(-15deg);opacity:0}}
+    }
+  </style>
+</head>
+<body>
+  <svg viewBox="0 0 460 120" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+    <rect y="96" width="460" height="24" fill="#1B2230"/>
+    <g id="slip"><path d="M196 8h68v52h-68z" fill="#fff"/><path d="M206 20h34M206 29h48M206 38h40" stroke="#9AA4B2" stroke-width="3" stroke-linecap="round"/></g>
+    <rect x="174" y="50" width="112" height="50" rx="10" fill="#2E3746"/><rect x="190" y="60" width="80" height="6" rx="3" fill="#0B0D10"/><rect x="266" y="80" width="8" height="8" rx="2" fill="#6CC197"/>
+    <g id="seal"><circle cx="262" cy="44" r="17" fill="#1D7046"/><path d="M254 44l6 6 10-12" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </svg>
+  <main>
+    <section role="status" aria-live="polite" aria-atomic="true">
+      <h1 id="heading">Updates</h1>
+      <p id="detail">Checking which version this is.</p>
+    </section>
+    <progress aria-label="Download" hidden max="100"></progress>
+  </main>
+  <footer><span id="note"></span><button class="btn btn--ink" type="button" hidden></button></footer>
+  <script src="update-window.js"></script>
+</body>
+</html>

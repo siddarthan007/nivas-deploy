@@ -1,0 +1,105 @@
+{
+  "name": "nivas-print-bridge",
+  "version": "2.11.0",
+  "description": "Nivas Print Bridge - local Electron tray service that discovers network printers and prints KOTs, invoices and receipts (ESC/POS via node-thermal-printer) for the Nivas web app.",
+  "author": "Nivas",
+  "license": "MIT",
+  "main": "src/main.js",
+  "scripts": {
+    "geticons": "node scripts/gen-icons.cjs",
+    "start": "electron .",
+    "dev": "electron .",
+    "test": "node --test test/*.test.js",
+    "postinstall": "node scripts/gen-icons.cjs",
+    "dist": "node scripts/gen-icons.cjs && electron-builder",
+    "dist:win": "node scripts/gen-icons.cjs && electron-builder --win",
+    "dist:mac": "node scripts/gen-icons.cjs && electron-builder --mac",
+    "dist:linux": "node scripts/gen-icons.cjs && electron-builder --linux"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4",
+    "electron-updater": "6.8.11",
+    "node-thermal-printer": "^4.6.1",
+    "qrcode": "^1.5.4",
+    "sigstore": "5.0.2",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "electron": "42.11.18",
+    "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "tar": "7.5.22"
+  },
+  "build": {
+    "appId": "com.nivas.printbridge",
+    "productName": "Nivas Print Bridge",
+    "copyright": "Nivas",
+    "artifactName": "Nivas-Print-Bridge-${version}-${arch}.${ext}",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraMetadata": {
+      "main": "src/main.js"
+    },
+    "win": {
+      "verifyUpdateCodeSignature": true,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": true,
+      "shortcutName": "Nivas Print Bridge",
+      "artifactName": "Nivas-Print-Bridge-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "public.app-category.utilities",
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "siddarthan007",
+      "repo": "nivas-deploy"
+    }
+  },
+  "keywords": [],
+  "type": "commonjs"
+}

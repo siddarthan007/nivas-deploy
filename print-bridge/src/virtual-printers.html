@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self';">
+<title>Practice printers, Print Bridge</title>
+<link rel="stylesheet" href="/bridge-ui.css">
+</head>
+<body class="page-sim">
+
+<!-- bar -->
+
+<div class="toolbar">
+  <div class="toolbar__lead">
+    <h1 class="page-title">Practice printers</h1>
+    <p class="page-sub">They print on this screen instead of paper. Give a printer in Nivas the address shown here, and its bills and tickets come out below.</p>
+  </div>
+  <button class="btn btn--ink" type="button" id="btnAdd" aria-expanded="false" aria-controls="addForm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+    Add a practice printer
+  </button>
+</div>
+
+<form class="add" id="addForm" hidden novalidate>
+  <div class="add__name">
+    <label class="field-label" for="vpName">Name</label>
+    <input class="input" id="vpName" maxlength="30" placeholder="Bar printer" autocomplete="off" aria-describedby="addError">
+    <p class="field-error" id="addError" hidden></p>
+  </div>
+  <fieldset class="seg">
+    <legend>Paper width</legend>
+    <label><input type="radio" name="width" value="80" checked><span>80 mm</span></label>
+    <label><input type="radio" name="width" value="58"><span>58 mm</span></label>
+  </fieldset>
+  <div class="add__buttons">
+    <button class="btn btn--ink" type="submit" id="btnAddConfirm">Add printer</button>
+    <button class="btn btn--quiet" type="button" id="btnAddCancel">Cancel</button>
+  </div>
+</form>
+
+<main class="sims" id="sims" aria-live="polite"></main>
+
+<div class="empty" id="empty" hidden>
+  <div class="unit"><div class="mouth"></div><div class="stub torn"></div></div>
+  <h2>No practice printers yet</h2>
+  <p>Add one to see how bills and tickets look before you use real paper.</p>
+  <button class="btn btn--ink" type="button" data-act="open-add">Add a practice printer</button>
+</div>
+
+<script src="/bridge-ui.js"></script>
+<script>
+const { esc, toast, ask, clock, plural } = window.BridgeUI;
+const cards = new Map();  // ip -> { el, jobCount }
+
+const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>';
+const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>';
+
+async function getJson(path, init) {
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const err = new Error(data.error || 'Print Bridge did not answer.'); err.status = res.status; throw err; }
+  return data;
+}
+
+function countWords(p) {
+  if (!p.jobCount) return 'Nothing printed yet';
+  const last = p.history && p.history[0] ? `, last at ${clock(p.history[0].timestamp)}` : '';
+  return `${plural(p.jobCount, 'print')}${last}`;
+}
+
+function idleSlip(p) {
+  return `<div class="sim__idle-shadow"><p class="sim__idle torn">Nothing printed yet. Print a test page, or give a printer in Nivas the address <span class="mono">${esc(p.ip)}</span>.</p></div>`;
+}
+
+function cardHtml(p) {
+  return `<div class="sim__body">
+    <div class="sim__top">
+      <div>
+        <h2 class="sim__name">${esc(p.name)}</h2>
+        <p class="sim__meta">${esc(p.paperWidth)} mm paper</p>
+      </div>
+      <button class="icon-btn is-danger" type="button" data-act="remove" aria-label="Remove ${esc(p.name)}" title="Remove">${TRASH}</button>
+    </div>
+    <div class="sim__addr">
+      <span class="sim__addr-label">Address for Nivas</span>
+      <code>${esc(p.ip)}</code>
+      <span class="sim__addr-label">port ${esc(p.port || 9100)}</span>
+      <button class="icon-btn" type="button" data-act="copy" aria-label="Copy the address ${esc(p.ip)}" title="Copy address">${COPY}</button>
+    </div>
+    <div class="sim__foot">
+      <span class="sim__count" data-role="count">${esc(countWords(p))}</span>
+      <button class="btn btn--quiet btn--sm" type="button" data-act="test">Print a test page</button>
+    </div>
+    <div class="sim__slot" aria-hidden="true"></div>
+  </div>
+  <div class="feed" data-role="feed">${idleSlip(p)}</div>`;
+}
+
+async function showOutput(ip, animate) {
+  const entry = cards.get(ip);
+  if (!entry) return;
+  try {
+    const data = await getJson(`/virtual-printers/${encodeURIComponent(ip)}`);
+    const feed = entry.el.querySelector('[data-role="feed"]');
+    if (!data.html) { feed.innerHTML = idleSlip(entry.info); return; }
+    feed.innerHTML = `<div class="slip-shadow${animate ? ' is-feeding' : ''}"><div class="paper-out">${data.html}</div></div>`;
+  } catch { /* next poll tries again */ }
+}
+
+async function refresh() {
+  let list;
+  try { list = (await getJson('/virtual-printers')).virtualPrinters || []; }
+  catch { return; }
+  const grid = document.getElementById('sims');
+  const seen = new Set();
+  for (const p of list) {
+    seen.add(p.ip);
+    let entry = cards.get(p.ip);
+    if (!entry) {
+      const el = document.createElement('section');
+      el.className = 'sim';
+      el.dataset.ip = p.ip;
+      el.setAttribute('aria-label', p.name);
+      el.innerHTML = cardHtml(p);
+      grid.appendChild(el);
+      entry = { el, jobCount: p.jobCount, info: p };
+      cards.set(p.ip, entry);
+      if (p.hasOutput) showOutput(p.ip, false);
+      continue;
+    }
+    entry.info = p;
+    entry.el.querySelector('[data-role="count"]').textContent = countWords(p);
+    if (p.jobCount !== entry.jobCount) {
+      entry.jobCount = p.jobCount;
+      showOutput(p.ip, true);
+    }
+  }
+  for (const [ip, entry] of cards) {
+    if (!seen.has(ip)) { entry.el.remove(); cards.delete(ip); }
+  }
+  document.getElementById('empty').hidden = list.length > 0;
+  // Without printers the button stands in the middle of the page.
+  document.getElementById('btnAdd').hidden = !list.length;
+}
+
+function openAdd() {
+  const form = document.getElementById('addForm');
+  form.hidden = false;
+  document.getElementById('btnAdd').setAttribute('aria-expanded', 'true');
+  document.getElementById('vpName').focus();
+}
+function closeAdd() {
+  const form = document.getElementById('addForm');
+  form.hidden = true; form.reset();
+  setAddError('');
+  document.getElementById('btnAdd').setAttribute('aria-expanded', 'false');
+  document.getElementById('btnAdd').focus();
+}
+function setAddError(msg) {
+  const el = document.getElementById('addError');
+  el.textContent = msg; el.hidden = !msg;
+  document.getElementById('vpName').setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+
+async function addSimulator(e) {
+  e.preventDefault();
+  const name = document.getElementById('vpName').value.trim();
+  const paperWidth = Number(new FormData(e.target).get('width')) || 80;
+  if (!name) { setAddError('Enter a name, for example Kitchen.'); return; }
+  const btn = document.getElementById('btnAddConfirm');
+  btn.disabled = true;
+  try {
+    const { virtualPrinter } = await getJson('/virtual-printers', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, paperWidth }),
+    });
+    closeAdd();
+    await refresh();
+    toast(`${virtualPrinter.name} is ready at ${virtualPrinter.ip}.`);
+  } catch (err) {
+    setAddError(err.status === 409 ? `There is already one called ${name}.` : `Could not add it. ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function onCardClick(e) {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const card = btn.closest('.sim');
+  const entry = card && cards.get(card.dataset.ip);
+  if (btn.dataset.act === 'open-add') return openAdd();
+  if (!entry) return;
+  const p = entry.info;
+  if (btn.dataset.act === 'copy') {
+    try { await navigator.clipboard.writeText(p.ip); toast(`Copied ${p.ip}. Paste it as the printer address in Nivas.`); }
+    catch { toast(`Copy did not work here. The address is ${p.ip}.`, 'bad'); }
+  }
+  if (btn.dataset.act === 'test') {
+    btn.disabled = true;
+    try {
+      await getJson(`/virtual-printers/test/${encodeURIComponent(p.ip)}`, { method: 'POST' });
+      await refresh();
+    } catch (err) {
+      toast(`The test page did not print. ${err.message}`, 'bad');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  if (btn.dataset.act === 'remove') {
+    const ok = await ask({
+      title: `Remove ${p.name}?`,
+      body: `A printer in Nivas with the address ${p.ip} prints nowhere until you change it.`,
+      confirm: 'Remove printer',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await getJson(`/virtual-printers/${encodeURIComponent(p.ip)}`, { method: 'DELETE' });
+      await refresh();
+      toast(`${p.name} removed.`);
+    } catch (err) {
+      toast(`Could not remove it. ${err.message}`, 'bad');
+    }
+  }
+}
+
+document.getElementById('btnAdd').addEventListener('click', () => {
+  if (document.getElementById('addForm').hidden) openAdd(); else closeAdd();
+});
+document.getElementById('btnAddCancel').addEventListener('click', closeAdd);
+document.getElementById('addForm').addEventListener('submit', addSimulator);
+document.getElementById('vpName').addEventListener('input', () => setAddError(''));
+document.getElementById('vpName').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdd(); });
+document.getElementById('sims').addEventListener('click', onCardClick);
+document.getElementById('empty').addEventListener('click', onCardClick);
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

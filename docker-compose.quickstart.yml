@@ -4,10 +4,11 @@
 # Usage:
 #   1. Download this file and .env.docker.example
 #   2. cp .env.docker.example .env.docker
-#   3. Edit .env.docker — set passwords, JWT secret, MINIO_PUBLIC_URL
+#   3. Fill in part 1 of .env.docker
 #   4. docker compose -f docker-compose.quickstart.yml --env-file .env.docker up -d
 #
-# That's it. The app will be at http://localhost (port 80).
+# Nivas then answers at the address in APP_URL. On your own computer that is
+# http://app.localhost
 # ============================================================
 
 name: nivas
@@ -20,7 +21,12 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=128MB
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      # Many short questions at once: no report may take several processor cores for itself.
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - jit=off
       - -c
       - effective_cache_size=384MB
       - -c
@@ -119,14 +125,24 @@ services:
     # Keep the published image as the zero-config default, while allowing repo
     # users to smoke-test a locally built image with NIVAS_PLATFORM_IMAGE.
     image: ${NIVAS_PLATFORM_IMAGE:-ghcr.io/siddarthan007/nivas-pms:latest}
-    restart: "on-failure:5"
+    restart: always
     environment:
       NODE_ENV: production
+      # The address people open. Links, pictures and QR codes start with it.
+      APP_URL: ${APP_URL:?set APP_URL to the https address people open, for example https://app.example.com}
+      GUEST_PORTAL_URL: ${GUEST_PORTAL_URL:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       LOG_LEVEL: ${LOG_LEVEL:-warn}
+      LOG_SAMPLE_RATE: ${LOG_SAMPLE_RATE:-0.05}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       DB_POOL_MAX: ${DB_POOL_MAX:-8}
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nivas_db}
+      DB_IDLE_TIMEOUT: ${DB_IDLE_TIMEOUT:-30}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-15}
+      # DATABASE_APP_ROLE: a login that cannot change tax records. See docs/DEPLOYMENT.md.
+      DATABASE_URL: postgres://${DATABASE_APP_ROLE:-postgres}:${DATABASE_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB:-nivas_db}
       DATABASE_DIRECT_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nivas_db}
+      DATABASE_APP_ROLE: ${DATABASE_APP_ROLE:-}
+      DB_MIGRATION_MODE: ${DB_MIGRATION_MODE:-push}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       BULLMQ_REDIS_URL: redis://:${BULLMQ_REDIS_PASSWORD:-${REDIS_PASSWORD}}@redis-queue:6379
       BULLMQ_PREFIX: ${BULLMQ_PREFIX:-nivas}
@@ -134,24 +150,17 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_EXPIRY: ${JWT_EXPIRY:-1h}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
-      # Browser CORS origins must be exact. Native Expo clients are not subject
-      # to browser CORS and must not be represented by an exp:// wildcard.
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1,http://app.localhost,https://nivaspms.com,https://www.nivaspms.com,https://app.nivaspms.com}
-      UPLOAD_DIR: public/uploads
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
-      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@nivaspms.com}
+      MAX_BODY_SIZE: ${MAX_BODY_SIZE:-10485760}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:?set SUPER_ADMIN_EMAIL to a mailbox you read, the codes to sign in go there}
       SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:?set SUPER_ADMIN_PASSWORD}
-      SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Administrator}
+      SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-}
       SUPER_ADMIN_PHONE: ${SUPER_ADMIN_PHONE:-}
-      GUEST_PORTAL_URL: ${GUEST_PORTAL_URL:-http://localhost}
-      API_BASE_URL: ${API_BASE_URL:-http://localhost}
-      # ── Guest Push (Web Push / VAPID) — rotate keys before prod ──
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@nivas.app}
-      # Same-container nginx (see Dockerfile.platform) is the sole trusted proxy;
-      # it always sets X-Real-IP $remote_addr, so trust it for per-client rate limiting.
-      TRUST_PROXY: ${TRUST_PROXY:-true}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # nginx in front of the server puts the visitor's real address in X-Real-IP.
+      TRUST_PROXY: "true"
       CBMS_BILL_URL: ${CBMS_BILL_URL:-https://cbapi.ird.gov.np/api/bill}
       CBMS_RETURN_URL: ${CBMS_RETURN_URL:-https://cbapi.ird.gov.np/api/billreturn}
       MINIO_ENDPOINT: minio
@@ -160,14 +169,12 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET:-nivas}
-      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:?set MINIO_PUBLIC_URL}
-      MINIO_ORPHAN_MIN_AGE_DAYS: ${MINIO_ORPHAN_MIN_AGE_DAYS:-7}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
       MINIO_BACKUP_BUCKET: ${MINIO_BACKUP_BUCKET:-nivas-backups}
-      BACKUP_KEEP: ${BACKUP_KEEP:-3}
-      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-2555}
-      FINANCIAL_LOG_RETENTION_DAYS: ${FINANCIAL_LOG_RETENTION_DAYS:-2555}
-      OUTBOX_STREAM_MAX_LENGTH: ${OUTBOX_STREAM_MAX_LENGTH:-10000}
-      BACKUP_TIMEOUT_MS: ${BACKUP_TIMEOUT_MS:-300000}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_TIMEOUT_MS: ${BACKUP_TIMEOUT_MS:-900000}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-}
+      FINANCIAL_LOG_RETENTION_DAYS: ${FINANCIAL_LOG_RETENTION_DAYS:-}
       DEFAULT_SMTP_HOST: ${DEFAULT_SMTP_HOST:-}
       DEFAULT_SMTP_PORT: ${DEFAULT_SMTP_PORT:-587}
       DEFAULT_SMTP_SECURITY: ${DEFAULT_SMTP_SECURITY:-AUTO}
@@ -179,12 +186,18 @@ services:
       DEFAULT_SMS_API_KEY: ${DEFAULT_SMS_API_KEY:-}
       DEFAULT_SMS_API_SECRET: ${DEFAULT_SMS_API_SECRET:-}
       DEFAULT_SMS_SENDER_ID: ${DEFAULT_SMS_SENDER_ID:-}
+      LEADS_NOTIFY_EMAIL: ${LEADS_NOTIFY_EMAIL:-}
+      CRON_TIMEZONE: ${CRON_TIMEZONE:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
+      AI_ALLOWED_MODELS: ${AI_ALLOWED_MODELS:-}
+      AI_DEFAULT_MODEL: ${AI_DEFAULT_MODEL:-}
+      FONEPAY_ALLOWED_HOSTS: ${FONEPAY_ALLOWED_HOSTS:-}
+      CHANNEX_URL: ${CHANNEX_URL:-}
       MOBILE_ANALYTICS_ENABLED: ${MOBILE_ANALYTICS_ENABLED:-false}
       MOBILE_ANALYTICS_RETENTION_DAYS: ${MOBILE_ANALYTICS_RETENTION_DAYS:-30}
     ports:
       - "${FRONTEND_PORT:-80}:80"
-    volumes:
-      - uploads_data:/usr/src/app/services/backend/public/uploads
     networks:
       - nivas-net
     depends_on:
@@ -196,14 +209,9 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-    deploy:
-      restart_policy:
-        condition: on-failure
-        max_attempts: 5
     # Full-stack probe through nginx (port 80): dead nginx, dead backend (502),
-    # or failed boot migrations (503) all mark the platform unhealthy. The
-    # auto-update script's `up --wait` relies on this to detect bad deploys and
-    # roll back.
+    # or failed boot migrations (503) all mark the platform unhealthy. After an
+    # update `up -d --wait --wait-timeout 300` fails when it does not get healthy.
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
       interval: 15s
@@ -213,7 +221,6 @@ services:
 
 volumes:
   postgres_data:
-  uploads_data:
   redis_data:
   bullmq_data:
   minio_data:

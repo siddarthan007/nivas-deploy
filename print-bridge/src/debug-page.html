@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self';">
+<title>Printed, Print Bridge</title>
+<link rel="stylesheet" href="/bridge-ui.css">
+</head>
+<body class="page-history">
+
+<!-- bar -->
+
+<div class="toolbar">
+  <div class="toolbar__lead">
+    <h1 class="page-title">Printed</h1>
+    <p class="page-sub" id="summary">Loading what was printed here.</p>
+  </div>
+  <label class="switch">
+    <input type="checkbox" role="switch" id="recordSwitch">
+    <span class="switch__track" aria-hidden="true"></span>
+    <span class="switch__text"><strong>Keep a copy of each print</strong><span id="recordHint">Checking.</span></span>
+  </label>
+  <button class="btn btn--danger" id="btnClear" type="button">Delete all</button>
+</div>
+
+<div class="history">
+  <aside class="jobs" aria-label="Prints">
+    <div class="jobs__filters">
+      <input class="input" type="search" id="q" placeholder="Table, bill number, guest or printer" aria-label="Search what was printed">
+      <div class="jobs__row">
+        <select class="select" id="fKind" aria-label="Kind of print">
+          <option value="">All kinds</option>
+          <option value="KOT">Kitchen tickets</option>
+          <option value="INVOICE,FOLIO_INVOICE">Bills</option>
+          <option value="EV_RECEIPT">Charging slips</option>
+          <option value="GUEST_PIN">PIN slips</option>
+          <option value="TEST">Test pages</option>
+        </select>
+        <select class="select" id="fWhen" aria-label="When">
+          <option value="">Any day</option>
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="7d">Last 7 days</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="fFailed"> Only what did not print</label>
+    </div>
+    <div class="jobs__list" id="jobList"></div>
+  </aside>
+
+  <section class="viewer" id="viewer" aria-live="polite">
+    <div class="viewer__empty">
+      <div class="unit"><div class="mouth"></div><div class="stub torn"></div></div>
+      <p>Choose a print to see it as it came out of the printer.</p>
+    </div>
+  </section>
+</div>
+
+<script src="/bridge-ui.js"></script>
+<script>
+const { esc, toast, ask, clock, dayLabel, plural } = window.BridgeUI;
+
+let allJobs = [];
+let recording = false;
+let selectedId = null;
+let selectedJob = null;
+let lastSignature = '';
+const names = new Map();   // "ip:port" or "ip" -> what people call that printer
+
+const ICONS = {
+  ticket: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+  bill: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h3"/><path d="M14 15h1"/>',
+  bed: '<path d="M3 18V7"/><path d="M3 14h18v4"/><path d="M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  key: '<circle cx="8" cy="14" r="4"/><path d="M11 11l8-8"/><path d="M16 6l2 2"/>',
+  test: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/>',
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ICONS.test}</svg>`;
+
+function money(v, currency) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '';
+  return `${currency || 'NPR'} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Words for a saved job: what it was and the one detail that identifies it. */
+function describe(job) {
+  const d = job.payload || {};
+  const parts = [];
+  let title, kind;
+  switch (job.type) {
+    case 'KOT': {
+      kind = 'ticket';
+      title = 'Kitchen ticket';
+      if (d.place) parts.push(d.place);
+      else if (d.table && d.table !== 'N/A') parts.push(`Table ${d.table}`);
+      else if (d.room && d.room !== 'N/A') parts.push(`Room ${d.room}`);
+      const items = (Array.isArray(d.items) ? d.items : []).reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
+      if (items) parts.push(plural(items, 'dish', 'dishes'));
+      break;
+    }
+    case 'INVOICE':
+      kind = 'bill'; title = 'Bill';
+      if (d.invoiceNumber || d.orderNumber) parts.push(String(d.invoiceNumber || d.orderNumber));
+      if (d.grandTotal != null) parts.push(money(d.grandTotal, d.currency));
+      break;
+    case 'FOLIO_INVOICE':
+      kind = 'bed'; title = 'Bill';
+      if (d.customerName || d.guestName) parts.push(d.customerName || d.guestName);
+      if (d.roomNumber) parts.push(`Room ${d.roomNumber}`);
+      if (d.grandTotal != null) parts.push(money(d.grandTotal, d.currency));
+      break;
+    case 'EV_RECEIPT':
+      kind = 'bolt'; title = 'Charging slip';
+      if (d.kwhDelivered != null) parts.push(`${Number(d.kwhDelivered).toFixed(2)} kWh`);
+      if (d.grandTotal != null) parts.push(money(d.grandTotal, d.currency));
+      break;
+    case 'GUEST_PIN':
+      kind = 'key'; title = 'PIN slip';
+      if (d.roomNumber) parts.push(`Room ${d.roomNumber}`);
+      if (d.guestName) parts.push(d.guestName);
+      break;
+    case 'TEST':
+      kind = 'test'; title = 'Test page';
+      break;
+    default:
+      kind = 'test';
+      title = String(job.type || 'Print').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  }
+  if (d.reprint) parts.unshift('Printed again');
+  return { title, kind, detail: parts.filter(Boolean).join(', ') };
+}
+
+function printerName(job) {
+  return names.get(`${job.ip}:${job.port}`) || names.get(job.ip) || job.ip;
+}
+
+async function getJson(path, init) {
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Print Bridge did not answer.');
+  return data;
+}
+
+async function loadNames() {
+  try {
+    for (const p of (await getJson('/status')).printers || []) if (p.name) names.set(`${p.ip}:${p.port}`, p.name);
+  } catch { /* names are a nicety */ }
+  try {
+    const { stations } = await getJson('/stations');
+    for (const [station, value] of Object.entries(stations || {})) {
+      const nice = station.replace(/[_-]+/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+      for (const v of (Array.isArray(value) ? value : [value])) {
+        if (!v || !v.ip) continue;
+        const key = `${v.ip}:${v.port || 9100}`;
+        if (names.has(key)) continue;
+        names.set(key, nice);
+      }
+    }
+  } catch { /* names are a nicety */ }
+  try {
+    const { virtualPrinters } = await getJson('/virtual-printers');
+    for (const v of virtualPrinters || []) names.set(v.ip, `${v.name} (practice)`);
+  } catch { /* same */ }
+}
+
+async function loadJobs() {
+  try {
+    const data = await getJson('/debug/jobs');
+    allJobs = data.jobs || [];
+    setRecording(!!data.enabled);
+    const sig = `${allJobs.length}|${allJobs[0] ? allJobs[0].id : ''}|${recording}`;
+    if (sig !== lastSignature) {
+      lastSignature = sig;
+      renderSummary();
+      renderList();
+    }
+  } catch (e) {
+    document.getElementById('summary').textContent = 'Print Bridge does not answer. Start it again from the start menu.';
+  }
+}
+
+function setRecording(on) {
+  recording = on;
+  document.getElementById('recordSwitch').checked = on;
+  document.getElementById('recordHint').textContent = on
+    ? 'On this computer only.'
+    : 'New prints are not kept.';
+}
+
+function renderSummary() {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const today = allJobs.filter((j) => new Date(j.timestamp) >= start);
+  const failed = today.filter((j) => j.status === 'FAILED').length;
+  const el = document.getElementById('summary');
+  if (!allJobs.length) {
+    el.textContent = recording ? 'Nothing yet. New prints show up here.' : 'No copies are kept at the moment.';
+  } else if (!today.length) {
+    el.textContent = `Nothing printed today yet. ${plural(allJobs.length, 'print')} from earlier days.`;
+  } else if (!failed) {
+    el.textContent = `${plural(today.length, 'print')} today, and all of them came out.`;
+  } else {
+    el.textContent = `${plural(today.length, 'print')} today. ${failed} did not print. Open ${failed === 1 ? 'it' : 'them'} to see why.`;
+  }
+  document.getElementById('btnClear').disabled = allJobs.length === 0;
+}
+
+function filtered() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const kind = document.getElementById('fKind').value;
+  const when = document.getElementById('fWhen').value;
+  const onlyFailed = document.getElementById('fFailed').checked;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return allJobs.filter((j) => {
+    if (kind && !kind.split(',').includes(j.type)) return false;
+    if (onlyFailed && j.status !== 'FAILED') return false;
+    const ts = new Date(j.timestamp).getTime();
+    if (when === 'today' && ts < todayStart) return false;
+    if (when === 'yesterday' && (ts < todayStart - 86400000 || ts >= todayStart)) return false;
+    if (when === '7d' && ts < todayStart - 6 * 86400000) return false;
+    if (q) {
+      const w = describe(j);
+      const hay = `${w.title} ${w.detail} ${printerName(j)} ${j.ip} ${JSON.stringify(j.payload || {})}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function hasFilters() {
+  return !!(document.getElementById('q').value.trim() || document.getElementById('fKind').value || document.getElementById('fWhen').value || document.getElementById('fFailed').checked);
+}
+
+function renderList() {
+  const list = document.getElementById('jobList');
+  const jobs = filtered();
+  if (!jobs.length) {
+    if (!allJobs.length && !recording) {
+      list.innerHTML = `<div class="jobs__empty"><strong>No copies are kept</strong>Turn it on to look at every bill and ticket again after it was printed.<br><button class="btn btn--ink" type="button" data-act="record-on">Turn it on</button></div>`;
+    } else if (!allJobs.length) {
+      list.innerHTML = `<div class="jobs__empty"><strong>Nothing printed yet</strong>Print a bill in Nivas or a test page, and it shows up here.</div>`;
+    } else {
+      list.innerHTML = `<div class="jobs__empty"><strong>No prints match</strong>Try a different word or a wider date.<br><button class="btn btn--quiet" type="button" data-act="clear-filters">Show all prints</button></div>`;
+    }
+    return;
+  }
+  let html = '';
+  let day = '';
+  for (const j of jobs) {
+    const label = dayLabel(j.timestamp);
+    if (label !== day) { day = label; html += `<h3 class="jobs__day">${esc(day)}</h3>`; }
+    const w = describe(j);
+    const where = printerName(j);
+    html += `<button type="button" class="job" data-id="${esc(j.id)}"${j.id === selectedId ? ' aria-current="true"' : ''}>
+      <span class="job__glyph">${icon(w.kind)}</span>
+      <span class="job__main"><span class="job__title">${esc(w.title)}</span><span class="job__detail">${esc(w.detail || where)}</span></span>
+      <span class="job__side"><span class="job__time">${esc(clock(j.timestamp))}</span>${j.status === 'FAILED' ? '<span class="job__failed">Did not print</span>' : ''}</span>
+    </button>`;
+  }
+  list.innerHTML = html;
+}
+
+async function selectJob(id) {
+  selectedId = id;
+  for (const b of document.querySelectorAll('.job')) {
+    if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  }
+  const viewer = document.getElementById('viewer');
+  try {
+    const data = await getJson(`/debug/jobs/${encodeURIComponent(id)}`);
+    if (selectedId !== id || !data.job) return;
+    selectedJob = data;
+    const job = data.job;
+    const w = describe(job);
+    const where = printerName(job);
+    // Copies of a bill are numbered in Nivas, and the PIN of a guest is not kept here: both are printed from there.
+    const isPractice = /\(practice\)$/.test(where);
+    const isBill = ['INVOICE', 'FOLIO_INVOICE', 'EV_RECEIPT'].includes(job.type) && !isPractice;
+    const isFromNivas = isBill || job.type === 'GUEST_PIN';
+    const when = `${dayLabel(job.timestamp)} at ${clock(job.timestamp)}`;
+    let paper;
+    if (data.html) paper = `<div class="unit"><div class="mouth"></div><div class="feed"><div class="slip-shadow is-feeding"><div class="paper-out" id="paperOut">${data.html}</div></div></div></div>`;
+    else paper = `<div class="viewer__problem"><strong>No picture of this print</strong>${esc(data.renderError ? 'It could not be drawn: ' + data.renderError : 'This kind of print has no preview.')}</div>`;
+    viewer.innerHTML = `
+      <div class="viewer__head">
+        <div>
+          <h2>${esc(w.title)}${w.detail ? `, ${esc(w.detail)}` : ''}</h2>
+          <p class="viewer__meta"><span>${esc(where)}</span><span>${esc(job.paperWidth)} mm paper</span><span>${esc(when)}</span></p>
+        </div>
+        <div class="viewer__actions">
+          ${data.html ? '<button class="btn btn--quiet" type="button" data-act="pdf">Save as PDF</button>' : ''}
+          ${isFromNivas ? '' : '<button class="btn btn--ink" type="button" data-act="reprint">Print again</button>'}
+        </div>
+      </div>
+      ${job.status === 'FAILED' ? `<div class="viewer__problem"><strong>This did not print</strong>${esc(job.error || 'The printer did not accept it.')} ${isBill ? 'Nivas tries again by itself.' : ''}</div>` : ''}
+      ${paper}
+      <details class="raw"><summary>Technical details for support</summary><pre>${esc(JSON.stringify({ reference: job.id, type: job.type, printer: `${job.ip}:${job.port}`, payload: job.payload }, null, 2))}</pre></details>`;
+  } catch (e) {
+    toast(`Could not open that print. ${e.message}`, 'bad');
+  }
+}
+
+async function reprint() {
+  if (!selectedJob) return;
+  const job = selectedJob.job;
+  const where = printerName(job);
+  const ok = await ask({
+    title: `Print this again on ${where}?`,
+    body: 'The new one says that it was printed again, so nobody cooks the order twice.',
+    confirm: 'Print again',
+  });
+  if (!ok) return;
+  try {
+    await getJson(`/debug/reprint/${encodeURIComponent(job.id)}`, { method: 'POST' });
+    toast(`Sent to ${where} again.`);
+    lastSignature = '';
+    loadJobs();
+  } catch (e) {
+    toast(`It did not print. ${e.message}`, 'bad');
+  }
+}
+
+function saveAsPdf() {
+  const paper = document.getElementById('paperOut');
+  if (!paper) return;
+  const copy = document.createElement('div');
+  copy.className = 'print-copy';
+  copy.innerHTML = paper.innerHTML;
+  document.body.appendChild(copy);
+  document.body.classList.add('is-printing-copy');
+  let cleaned = false;
+  let fallbackTimer = null;
+  const done = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (fallbackTimer) clearTimeout(fallbackTimer);
+    document.body.classList.remove('is-printing-copy');
+    copy.remove();
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  fallbackTimer = setTimeout(done, 30000);
+  window.print();
+}
+
+async function setRecordingOnServer(want) {
+  try {
+    const data = await getJson('/debug/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !!want }),
+    });
+    setRecording(!!data.enabled);
+    toast(data.enabled ? 'New prints are kept from now on.' : 'New prints are not kept. What is here stays until you delete it.');
+    lastSignature = '';
+    loadJobs();
+  } catch (e) {
+    setRecording(recording);
+    toast(`Could not change that. ${e.message}`, 'bad');
+  }
+}
+
+async function clearHistory() {
+  const ok = await ask({
+    title: 'Delete all copies?',
+    body: 'This only deletes what is kept on this computer. Nothing changes in Nivas.',
+    confirm: 'Delete copies',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await getJson('/debug/clear', { method: 'POST' });
+    selectedId = null; selectedJob = null;
+    document.getElementById('viewer').innerHTML = `<div class="viewer__empty"><div class="unit"><div class="mouth"></div><div class="stub torn"></div></div><p>Choose a print to see it as it came out of the printer.</p></div>`;
+    toast('Copies deleted.');
+    lastSignature = '';
+    loadJobs();
+  } catch (e) {
+    toast(`They could not be deleted. ${e.message}`, 'bad');
+  }
+}
+
+document.getElementById('recordSwitch').addEventListener('change', (e) => setRecordingOnServer(e.target.checked));
+document.getElementById('btnClear').addEventListener('click', clearHistory);
+for (const id of ['q', 'fKind', 'fWhen', 'fFailed']) {
+  document.getElementById(id).addEventListener(id === 'q' ? 'input' : 'change', renderList);
+}
+document.getElementById('jobList').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]');
+  if (act && act.dataset.act === 'record-on') return setRecordingOnServer(true);
+  if (act && act.dataset.act === 'clear-filters') {
+    document.getElementById('q').value = ''; document.getElementById('fKind').value = '';
+    document.getElementById('fWhen').value = ''; document.getElementById('fFailed').checked = false;
+    return renderList();
+  }
+  const b = e.target.closest('.job');
+  if (b) selectJob(b.dataset.id);
+});
+// Up and down arrows walk the list.
+document.getElementById('jobList').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = [...document.querySelectorAll('.job')];
+  const i = items.indexOf(document.activeElement);
+  const next = items[e.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1)];
+  if (next) { e.preventDefault(); next.focus(); selectJob(next.dataset.id); }
+});
+document.getElementById('viewer').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]');
+  if (!act) return;
+  if (act.dataset.act === 'reprint') reprint();
+  if (act.dataset.act === 'pdf') saveAsPdf();
+});
+
+loadNames().then(loadJobs);
+setInterval(loadJobs, 4000);
+</script>
+</body>
+</html>
