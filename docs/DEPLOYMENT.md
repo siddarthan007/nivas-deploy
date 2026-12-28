@@ -129,15 +129,7 @@ To build it from source: `cd apps/print-bridge && npm ci`, then `npm run dist:wi
 
 ## 6. Phone app
 
-The app is built for one server, with Expo's build service. Tell it the address once, then build:
-
-```bash
-cd apps/mobile
-bunx eas-cli env:set --name EXPO_PUBLIC_API_URL --value https://app.example.com --environment production --visibility plaintext
-bunx eas-cli build --profile production --platform android
-```
-
-The build service does not read `apps/mobile/.env`. Set the other values from `apps/mobile/.env.example` the same way if you use them.
+The app for staff is built for one server, with Expo's build service, and goes to the stores under your own accounts. `docs/PHONE-APP.md` in the source code has the steps.
 
 ## 7. Update
 
@@ -151,6 +143,18 @@ nivas up -d --wait --wait-timeout 300
 The second command ends with an error when the new version does not start. With `docker-compose.platform.yml` or `docker-compose.prod.yml`, fetch the new code and add `--build` to it instead of pulling.
 
 At the start Nivas compares the database with the code and changes what is missing. If that fails, it does not start and the log says why. For large installations, try the update on a copy of the database.
+
+### From 2.11 to 2.12
+
+Make a backup, then the two commands above. No setting has to change. Three things work differently, so tell the front desk:
+
+- **Leaving early.** A guest who leaves in the afternoon no longer pays for the coming night by itself. Whoever wants to charge it adds it to the bill.
+- **Seasons.** Each night of a new booking is billed at the price it was booked at, not at the average of the stay. Bookings from before the update keep the average.
+- **A guest who has not left.** Their room is no longer offered for tonight, even when the booked check-out day is over.
+
+`ANDROID_APP_CERTIFICATES` and `APPLE_TEAM_ID` are new and only needed for your own phone app. They also need the new `docker-compose.quickstart.yml`.
+
+To go back, stop Nivas, put the backup back ([section 8](#8-backups), without its last line), set `NIVAS_PLATFORM_IMAGE=ghcr.io/siddarthan007/nivas-pms:v2.11.0` in `.env.docker` and run `nivas up -d --wait --wait-timeout 300`.
 
 ### From 2.10 to 2.11
 
@@ -168,7 +172,7 @@ At the start Nivas compares the database with the code and changes what is missi
 5. Sign in and open one hotel's dashboard, one bill and **System**.
 6. Print the QR codes for the tables again. Print Bridge 2.10.9 updates itself; install the new one by hand over 2.10.8 and older.
 
-To go back, set `NIVAS_PLATFORM_IMAGE=ghcr.io/siddarthan007/nivas-pms:v2.10.9`, restore the backup ([section 8](#8-backups)) and start with the old compose file.
+To go back, stop Nivas, put the backup back ([section 8](#8-backups), without its last line), set `NIVAS_PLATFORM_IMAGE=ghcr.io/siddarthan007/nivas-pms:v2.10.9` and start with the old compose file.
 
 ## 8. Backups
 
@@ -188,15 +192,19 @@ nivas start minio
 
 The volume's name starts with `nivas-platform_` or `nivas-prod_` for the other two compose files.
 
-**To put a backup back**, stop Nivas, run this in the folder with the downloaded file, and start Nivas again. Everything saved since that backup is lost.
+**To put a backup back**, run these lines one after the other in the folder with the downloaded file, and stop at the first error. What was saved since that backup is no longer in Nivas. The database of today stays beside it as `nivas_db_before`.
 
 ```bash
 nivas stop platform
-nivas exec -T postgres pg_restore --clean --if-exists --no-owner -U postgres -d nivas_db < backup-<date>.dump
+nivas exec postgres createdb -U postgres nivas_restored
+nivas exec -T postgres pg_restore --exit-on-error --no-owner -U postgres -d nivas_restored < backup-<date>.dump
+nivas exec postgres psql -U postgres -c 'ALTER DATABASE nivas_db RENAME TO nivas_db_before' -c 'ALTER DATABASE nivas_restored RENAME TO nivas_db'
 nivas start platform
 ```
 
-On a new server, install Nivas with the same `JWT_SECRET` first and start it once. For a database that does not run in Docker, use `pg_restore` 16 or newer with the owner's address: `pg_restore --clean --if-exists --no-owner -d "$DATABASE_DIRECT_URL" backup-<date>.dump`.
+Until the fourth line nothing has changed: `nivas start platform` alone then brings everything back as it was. When all is well, make room with `nivas exec postgres dropdb -U postgres nivas_db_before`.
+
+On a new server, install Nivas with the same `JWT_SECRET` first and start it once. For a database that does not run in Docker, **System** shows the command under "How to restore it". It needs the PostgreSQL tools in version 16 or newer.
 
 ## 9. Jobs and old data
 
